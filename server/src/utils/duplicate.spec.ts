@@ -163,6 +163,33 @@ describe('duplicate utils', () => {
   });
 
   describe('suggestDuplicateKeepAssetIds', () => {
+    const assets = [createAsset('a', 1000), createAsset('b', 3000), createAsset('c', 2000)];
+
+    it('should keep every best shot of a series', () => {
+      const verdicts = new Map([
+        ['a', { series: '1', keep: true }],
+        ['b', { series: '1', keep: false }],
+        ['c', { series: '1', keep: true }],
+      ]);
+      expect(suggestDuplicateKeepAssetIds(assets, verdicts)).toEqual(['a', 'c']);
+    });
+
+    it('should keep assets without a verdict', () => {
+      const verdicts = new Map([
+        ['a', { series: '1', keep: true }],
+        ['b', { series: '1', keep: false }],
+      ]);
+      expect(suggestDuplicateKeepAssetIds(assets, verdicts)).toEqual(['a', 'c']);
+    });
+
+    it('should ignore a rejection when the best shot of that series is not in the group', () => {
+      const verdicts = new Map([
+        ['a', { series: '2', keep: true }],
+        ['b', { series: '1', keep: false }],
+      ]);
+      expect(suggestDuplicateKeepAssetIds(assets, verdicts)).toEqual(['b']);
+    });
+
     it('should return empty array for empty list', () => {
       expect(suggestDuplicateKeepAssetIds([])).toEqual([]);
     });

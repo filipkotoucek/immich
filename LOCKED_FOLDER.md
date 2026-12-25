@@ -15,6 +15,16 @@ Moving an asset to the locked folder also moves its files, and unlocking moves t
 - Not covered: people's face thumbnails, external libraries, temporary files of live transcoding, and database backups.
 - Before going back to the official image, unlock everything. The official image still shows files in `/data/locked`, but regenerates thumbnails outside of it.
 
+## Best shots in the duplicates dialog
+
+If assets in a duplicate group have a verdict in their metadata, *Utilities > Duplicates* preselects by it instead of by file size. An external tool writes it with `PUT /api/assets/metadata`:
+
+```json
+{ "items": [{ "assetId": "...", "key": "best-shot", "value": { "series": "<any id>", "keep": false } }] }
+```
+
+An asset is only suggested for deletion if a kept asset of the same series is in the group. Assets without a verdict are kept, and groups without verdicts behave as in the official image.
+
 ## New Immich version
 
 ```bash

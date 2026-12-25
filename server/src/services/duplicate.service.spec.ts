@@ -41,6 +41,25 @@ describe(DuplicateService.name, () => {
   });
 
   describe('getDuplicates', () => {
+    beforeEach(() => {
+      mocks.duplicateRepository.getBestShotVerdicts.mockResolvedValue([]);
+    });
+
+    it('should prefer best shot verdicts over file size', async () => {
+      const best = AssetFactory.from().exif({ fileSizeInByte: 1000 }).build();
+      const closedEyes = AssetFactory.from().exif({ fileSizeInByte: 5000 }).build();
+      mocks.duplicateRepository.cleanupSingletonGroups.mockResolvedValue();
+      mocks.duplicateRepository.getAll.mockResolvedValue([
+        { duplicateId: 'duplicate-id', assets: [getForDuplicate(best), getForDuplicate(closedEyes)] },
+      ]);
+      mocks.duplicateRepository.getBestShotVerdicts.mockResolvedValue([
+        { assetId: best.id, value: { series: 'a', keep: true } },
+        { assetId: closedEyes.id, value: { series: 'a', keep: false } },
+      ]);
+      const result = await sut.getDuplicates(authStub.admin);
+      expect(result[0].suggestedKeepAssetIds).toEqual([best.id]);
+    });
+
     it('should get duplicates', async () => {
       const asset = AssetFactory.from().exif().build();
       mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['duplicate-id']));

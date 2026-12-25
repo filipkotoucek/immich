@@ -5,7 +5,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { Chunked, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetType, VectorIndex } from 'src/enum.js';
+import { AssetMetadataKey, AssetType, VectorIndex } from 'src/enum.js';
 import { probes } from 'src/repositories/database.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
@@ -86,6 +86,18 @@ export class DuplicateRepository {
         .where((eb) => eb(eb.fn('json_array_length', ['assets']), '>', 1))
         .execute()
     );
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getBestShotVerdicts(userId: string) {
+    return this.db
+      .selectFrom('asset_metadata')
+      .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
+      .select(['asset_metadata.assetId', 'asset_metadata.value'])
+      .where('asset.ownerId', '=', asUuid(userId))
+      .where('asset.duplicateId', 'is not', null)
+      .where('asset_metadata.key', '=', AssetMetadataKey.BestShot)
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

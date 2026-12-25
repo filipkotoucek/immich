@@ -47,14 +47,36 @@ export const suggestDuplicate = (assets: AssetResponseDto[]): AssetResponseDto |
   return duplicateAssets.at(-1);
 };
 
+/** Written by an external tool to the asset metadata, see LOCKED_FOLDER.md */
+export type BestShotVerdict = { series?: string; keep?: boolean };
+
 /**
 Suggests the best duplicate asset IDs to keep from a list of duplicates.
-Returns an array with a single asset ID (the best candidate), or empty if no assets.
+Assets rejected by a best shot verdict are left out, as long as a kept asset of the same series is in the list.
+Without such verdicts, returns an array with a single asset ID (the best candidate), or empty if no assets.
 
 @param assets List of duplicate assets
-@returns Array of suggested asset IDs to keep (0 or 1 element)
+@param verdicts Best shot verdicts by asset ID
+@returns Array of suggested asset IDs to keep
 */
-export const suggestDuplicateKeepAssetIds = (assets: AssetResponseDto[]): string[] => {
+export const suggestDuplicateKeepAssetIds = (
+  assets: AssetResponseDto[],
+  verdicts: Map<string, BestShotVerdict> = new Map(),
+): string[] => {
+  const keptSeries = new Set(
+    assets
+      .map(({ id }) => verdicts.get(id))
+      .filter((verdict) => verdict?.keep === true && verdict.series)
+      .map((verdict) => verdict!.series),
+  );
+  const keep = assets.filter(({ id }) => {
+    const verdict = verdicts.get(id);
+    return !(verdict?.keep === false && keptSeries.has(verdict.series));
+  });
+  if (keep.length < assets.length) {
+    return keep.map(({ id }) => id);
+  }
+
   const suggested = suggestDuplicate(assets);
   return suggested ? [suggested.id] : [];
 };

@@ -56,6 +56,18 @@ from
 where
   json_array_length("assets") > $2
 
+-- DuplicateRepository.getBestShotVerdicts
+select
+  "asset_metadata"."assetId",
+  "asset_metadata"."value"
+from
+  "asset_metadata"
+  inner join "asset" on "asset"."id" = "asset_metadata"."assetId"
+where
+  "asset"."ownerId" = $1::uuid
+  and "asset"."duplicateId" is not null
+  and "asset_metadata"."key" = $2
+
 -- DuplicateRepository.cleanupSingletonGroups
 with
   "singletons" as (

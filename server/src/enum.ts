@@ -407,6 +407,7 @@ export const UserMetadataKeySchema = z
 
 export enum AssetMetadataKey {
   MobileApp = 'mobile-app',
+  BestShot = 'best-shot',
 }
 
 export enum UserAvatarColor {

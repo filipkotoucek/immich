@@ -70,12 +70,14 @@ export class DuplicateService extends BaseService {
     await this.duplicateRepository.cleanupSingletonGroups(auth.user.id);
 
     const duplicates = await this.duplicateRepository.getAll(auth.user.id);
+    const bestShots = await this.duplicateRepository.getBestShotVerdicts(auth.user.id);
+    const verdicts = new Map(bestShots.map(({ assetId, value }) => [assetId, value]));
     return duplicates.map(({ duplicateId, assets }) => {
       const mappedAssets = assets.map((asset) => mapAsset(asset, { auth }));
       return {
         duplicateId,
         assets: mappedAssets,
-        suggestedKeepAssetIds: suggestDuplicateKeepAssetIds(mappedAssets),
+        suggestedKeepAssetIds: suggestDuplicateKeepAssetIds(mappedAssets, verdicts),
       };
     });
   }
