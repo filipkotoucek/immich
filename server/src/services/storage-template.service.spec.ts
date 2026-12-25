@@ -1,6 +1,6 @@
 import { Stats } from 'node:fs';
 import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
-import { AssetPathType, AssetType, JobStatus } from 'src/enum.js';
+import { AssetFileType, AssetPathType, AssetType, AssetVisibility, JobStatus } from 'src/enum.js';
 import { StorageTemplateService } from 'src/services/storage-template.service.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
@@ -943,6 +943,68 @@ describe(StorageTemplateService.name, () => {
       expect(mocks.asset.update).toHaveBeenCalledWith({
         id: motionAsset.id,
         originalPath: expect.stringContaining(`/${album.albumName}/`),
+      });
+    });
+  });
+
+  const setupLocked = (originalPath: string, visibility: AssetVisibility) => {
+    const asset = AssetFactory.from({ originalPath, visibility }).exif().build();
+    mocks.user.get.mockResolvedValue(userStub.user1);
+    mocks.move.create.mockImplementation((move) => Promise.resolve({ id: 'move-id', ...move } as any));
+    mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path.startsWith('/data/thumbs')));
+    return asset;
+  };
+
+  describe('locked folder', () => {
+    it('should move the original and all generated files into the locked folder', async () => {
+      const asset = setupLocked('/data/library/user/a.jpg', AssetVisibility.Locked);
+      const files = [false, true].map((isEdited) => ({
+        id: `file-${isEdited}`,
+        type: AssetFileType.Preview,
+        isEdited,
+        path: `/data/thumbs/user/${isEdited}.jpeg`,
+      }));
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue({ ...getForStorageTemplate(asset), files });
+
+      await expect(sut.handleMigrationSingle({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.asset.update).toHaveBeenCalledWith({
+        id: asset.id,
+        originalPath: expect.stringMatching(/^\/data\/locked\/library\//),
+      });
+      for (const { type, isEdited, path } of files) {
+        const newPath = path.replace('/data/', '/data/locked/');
+        expect(mocks.storage.rename).toHaveBeenCalledWith(path, newPath);
+        expect(mocks.asset.upsertFile).toHaveBeenCalledWith({ assetId: asset.id, type, isEdited, path: newPath });
+      }
+    });
+
+    it('should move an unlocked asset back out of the locked folder', async () => {
+      const asset = setupLocked('/data/locked/library/user/a.jpg', AssetVisibility.Timeline);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValue(getForStorageTemplate(asset));
+
+      await sut.handleMigrationSingle({ id: asset.id });
+
+      expect(mocks.asset.update).toHaveBeenCalledWith({
+        id: asset.id,
+        originalPath: expect.stringMatching(/^\/data\/library\//),
+      });
+    });
+
+    it('should move an extracted motion video with its locked still photo', async () => {
+      const motion = setupLocked('/data/encoded-video/user/x-MP.mp4', AssetVisibility.Hidden);
+      const still = setupLocked('/data/library/user/a.jpg', AssetVisibility.Locked);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce({
+        ...getForStorageTemplate(still),
+        livePhotoVideoId: motion.id,
+      });
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(getForStorageTemplate(motion));
+
+      await sut.handleMigrationSingle({ id: still.id });
+
+      expect(mocks.asset.update).toHaveBeenCalledWith({
+        id: motion.id,
+        originalPath: '/data/locked/encoded-video/user/x-MP.mp4',
       });
     });
   });

@@ -162,6 +162,7 @@ export type UserAdmin = User & {
 export type StorageAsset = {
   id: string;
   ownerId: string;
+  originalPath: string;
   files: AssetFile[];
 };
 

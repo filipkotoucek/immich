@@ -268,6 +268,11 @@ export class QueueService extends BaseService {
     const config = await this.getConfig({ withCache: false });
     const jobs: JobItem[] = [];
 
+    // catches files a locked folder move missed, e.g. thumbnails generated while the asset was being locked
+    if (config.storageTemplate.enabled) {
+      jobs.push({ name: JobName.StorageTemplateMigration });
+    }
+
     if (config.nightlyTasks.databaseCleanup) {
       jobs.push(
         { name: JobName.AssetDeleteCheck },

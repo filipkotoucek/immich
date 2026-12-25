@@ -104,6 +104,10 @@ export class AssetService extends BaseService {
 
     const asset = await this.assetRepository.update({ id, ...rest });
 
+    if (rest.visibility !== undefined) {
+      await this.jobRepository.queue({ name: JobName.StorageTemplateMigrationSingle, data: { id } });
+    }
+
     if (previousMotion && asset) {
       await onAfterUnlink(repos, {
         userId: auth.user.id,
@@ -170,6 +174,12 @@ export class AssetService extends BaseService {
 
     if (Object.keys(assetDto).length > 0) {
       await this.assetRepository.updateAll(ids, assetDto);
+    }
+
+    if (visibility !== undefined) {
+      await this.jobRepository.queueAll(
+        ids.map((id) => ({ name: JobName.StorageTemplateMigrationSingle, data: { id } })),
+      );
     }
 
     if (visibility === AssetVisibility.Locked) {

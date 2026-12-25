@@ -10,6 +10,7 @@ import {
   AssetFileType,
   AssetPathType,
   AssetType,
+  AssetVisibility,
   DatabaseLock,
   JobName,
   JobStatus,
@@ -225,16 +226,22 @@ export class StorageTemplateService extends BaseService {
   }
 
   async moveAsset(asset: StorageAsset, metadata: MoveAssetMetadata, stillPhoto?: StorageAsset) {
-    if (asset.isExternal || StorageCore.isAndroidMotionPath(asset.originalPath)) {
+    if (asset.isExternal) {
       // External assets are not affected by storage template
       // TODO: shouldn't this only apply to external assets?
       return;
     }
 
+    // the motion part itself is hidden, the still photo decides
+    const isLocked = (stillPhoto ?? asset).visibility === AssetVisibility.Locked;
+
     return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
       const { id, originalPath, checksum, fileSizeInByte } = asset;
       const oldPath = originalPath;
-      const newPath = await this.getTemplatePath(asset, metadata, stillPhoto);
+      // extracted motion videos do not follow the template, they only move into and out of the locked folder
+      const newPath = StorageCore.isAndroidMotionPath(originalPath)
+        ? StorageCore.getLockedPath(originalPath, isLocked)
+        : await this.getTemplatePath(asset, metadata, stillPhoto);
 
       if (!fileSizeInByte) {
         this.logger.error(`Asset ${id} missing exif info, skipping storage template migration`);
@@ -259,6 +266,8 @@ export class StorageTemplateService extends BaseService {
             newPath: `${newPath}.xmp`,
           });
         }
+
+        await this.storageCore.moveGeneratedFiles(id, asset.files, isLocked);
       } catch (error: any) {
         this.logger.error(`Problem applying storage template`, error?.stack, { id, oldPath, newPath });
       }
@@ -279,7 +288,10 @@ export class StorageTemplateService extends BaseService {
       let extension = getFilenameExtension(source).split('.').pop() as string;
       const sanitized = sanitize(path.basename(filenameWithoutExtension, `.${extension}`));
       extension = extension?.toLowerCase();
-      const rootPath = StorageCore.getLibraryFolder({ id: asset.ownerId, storageLabel });
+      const rootPath = StorageCore.getLockedPath(
+        StorageCore.getLibraryFolder({ id: asset.ownerId, storageLabel }),
+        stillPhoto.visibility === AssetVisibility.Locked,
+      );
 
       switch (extension) {
         case 'jpeg':

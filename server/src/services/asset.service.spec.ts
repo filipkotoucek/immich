@@ -412,7 +412,9 @@ describe(AssetService.name, () => {
       expect(mocks.asset.updateAll).toHaveBeenCalledWith([asset1.id, asset2.id], {
         visibility: AssetVisibility.Archive,
       });
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).toHaveBeenCalledExactlyOnceWith(
+        [asset1.id, asset2.id].map((id) => ({ name: JobName.StorageTemplateMigrationSingle, data: { id } })),
+      );
       expect(mocks.websocket.clientSend).toHaveBeenCalledTimes(2);
     });
 

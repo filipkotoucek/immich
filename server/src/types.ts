@@ -12,6 +12,7 @@ import {
   AacProfile,
   AssetOrder,
   AssetType,
+  AssetVisibility,
   Av1Profile,
   ColorMatrix,
   ColorPrimaries,
@@ -511,6 +512,7 @@ export type SyncAck = {
 export type StorageAsset = {
   id: string;
   ownerId: string;
+  visibility: AssetVisibility;
   livePhotoVideoId: string | null;
   type: AssetType;
   isExternal: boolean;

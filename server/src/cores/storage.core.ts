@@ -1,4 +1,4 @@
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { StorageAsset } from 'src/database.js';
 import {
   AssetFileType,
@@ -35,7 +35,7 @@ export interface MoveRequest {
   };
 }
 
-export type ThumbnailPathEntity = { id: string; ownerId: string };
+export type ThumbnailPathEntity = { id: string; ownerId: string; originalPath: string };
 
 export type PersonThumbnailPathEntity = { personGroupId: string; ownerId: string };
 
@@ -44,6 +44,8 @@ export type HlsSessionFolder = { ownerId: string; sessionId: string };
 export type HlsVariantFolder = { ownerId: string; sessionId: string; variantIndex: number };
 
 export type ImagePathOptions = { fileType: AssetFileType; format: ImageFormat | RawExtractedFormat; isEdited: boolean };
+
+const LOCKED_FOLDER = 'locked';
 
 let instance: StorageCore | null;
 
@@ -117,20 +119,41 @@ export class StorageCore {
     return join(StorageCore.getMediaLocation(), folder);
   }
 
+  static isLockedPath(path: string) {
+    return path.startsWith(join(StorageCore.getMediaLocation(), LOCKED_FOLDER) + sep);
+  }
+
+  /** Maps `<media>/x` to `<media>/locked/x` and back. Paths outside of the media location are returned as is. */
+  static getLockedPath(path: string, isLocked: boolean) {
+    const media = StorageCore.getMediaLocation();
+    const lockedMedia = join(media, LOCKED_FOLDER);
+    if (!StorageCore.isImmichPath(path)) {
+      return path;
+    }
+    const relativePath = relative(StorageCore.isLockedPath(path) ? lockedMedia : media, path);
+    return join(isLocked ? lockedMedia : media, relativePath);
+  }
+
+  /** Generated files live next to the original: if that one is in the locked folder, so are they. */
+  private static getGeneratedPath(folder: StorageFolder, asset: ThumbnailPathEntity, filename: string) {
+    const path = StorageCore.getNestedPath(folder, asset.ownerId, filename);
+    return StorageCore.getLockedPath(path, StorageCore.isLockedPath(asset.originalPath));
+  }
+
   static getPersonThumbnailPath(person: PersonThumbnailPathEntity) {
     return StorageCore.getNestedPath(StorageFolder.Thumbnails, person.ownerId, `${person.personGroupId}.jpeg`);
   }
 
   static getImagePath(asset: ThumbnailPathEntity, { fileType, format, isEdited }: ImagePathOptions) {
-    return StorageCore.getNestedPath(
+    return StorageCore.getGeneratedPath(
       StorageFolder.Thumbnails,
-      asset.ownerId,
+      asset,
       `${asset.id}_${fileType}${isEdited ? '_edited' : ''}.${format}`,
     );
   }
 
   static getEncodedVideoPath(asset: ThumbnailPathEntity) {
-    return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${asset.id}.mp4`);
+    return StorageCore.getGeneratedPath(StorageFolder.EncodedVideo, asset, `${asset.id}.mp4`);
   }
 
   static getHlsSessionFolder({ ownerId, sessionId }: HlsSessionFolder) {
@@ -142,11 +165,13 @@ export class StorageCore {
   }
 
   static getAndroidMotionPath(asset: ThumbnailPathEntity, uuid: string) {
-    return StorageCore.getNestedPath(StorageFolder.EncodedVideo, asset.ownerId, `${uuid}-MP.mp4`);
+    return StorageCore.getGeneratedPath(StorageFolder.EncodedVideo, asset, `${uuid}-MP.mp4`);
   }
 
   static isAndroidMotionPath(originalPath: string) {
-    return originalPath.startsWith(StorageCore.getBaseFolder(StorageFolder.EncodedVideo));
+    return StorageCore.getLockedPath(originalPath, false).startsWith(
+      StorageCore.getBaseFolder(StorageFolder.EncodedVideo),
+    );
   }
 
   static isImmichPath(path: string) {
@@ -178,6 +203,34 @@ export class StorageCore {
       oldPath: encodedVideoFile?.path || null,
       newPath: StorageCore.getEncodedVideoPath(asset),
     });
+  }
+
+  /** Moves thumbnails, previews and transcodes (edited ones too) into or out of the locked folder. */
+  async moveGeneratedFiles(assetId: string, files: StorageAsset['files'], isLocked: boolean) {
+    for (const { type, isEdited, path } of files) {
+      const newPath = StorageCore.getLockedPath(path, isLocked);
+      if (type === AssetFileType.Sidecar || path === newPath) {
+        continue;
+      }
+
+      if (await this.storageRepository.checkFileExists(path)) {
+        this.ensureFolders(newPath);
+        try {
+          await this.storageRepository.rename(path, newPath);
+        } catch (error: any) {
+          if (error.code !== 'EXDEV') {
+            throw error;
+          }
+          await this.storageRepository.copyFile(path, newPath);
+          await this.storageRepository.unlink(path);
+        }
+      } else if (!(await this.storageRepository.checkFileExists(newPath))) {
+        this.logger.warn(`Unable to move ${type} of asset ${assetId}, file does not exist: ${path}`);
+        continue;
+      }
+
+      await this.assetRepository.upsertFile({ assetId, type, isEdited, path: newPath });
+    }
   }
 
   async movePersonFile(person: PersonThumbnailPathEntity & { thumbnailPath: string }, pathType: PersonPathType) {

@@ -281,7 +281,7 @@ export class UserService extends BaseService {
       StorageCore.getFolderLocation(StorageFolder.Profile, user.id),
       StorageCore.getFolderLocation(StorageFolder.Thumbnails, user.id),
       StorageCore.getFolderLocation(StorageFolder.EncodedVideo, user.id),
-    ];
+    ].flatMap((folder) => [folder, StorageCore.getLockedPath(folder, true)]);
 
     for (const folder of folders) {
       this.logger.warn(`Removing user from filesystem: ${folder}`);
